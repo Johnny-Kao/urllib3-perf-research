@@ -1,0 +1,70 @@
+diff --git a/src/urllib3/response.py b/src/urllib3/response.py
+index 368d010..ce28d83 100644
+--- a/src/urllib3/response.py
++++ b/src/urllib3/response.py
+@@ -703,6 +703,25 @@ class BaseHTTPResponse(io.IOBase):
+ 
+     # Compatibility methods for `io` module
+     def readinto(self, b: bytearray | memoryview[int]) -> int:
++        # For raw bodies, the stdlib response can write directly into the
++        # caller's buffer. Decoded responses must retain the existing path.
++        raw_readinto = getattr(self, "_raw_readinto", None)
++        if (
++            len(b) != 0
++            and not self.decode_content
++            and not self._has_decoded_content
++            and self._decoder is None
++            and len(getattr(self, "_decoded_buffer", ())) == 0
++            and getattr(self, "_fp", None) is not None
++            and hasattr(self._fp, "readinto")
++            and raw_readinto is not None
++        ):
++            n = raw_readinto(b)
++            if n != -1:
++                if n:
++                    self._uncached_read_occurred = True
++                return n
++
+         temp = self.read(len(b))
+         if len(temp) == 0:
+             return 0
+@@ -1100,6 +1119,39 @@ class HTTPResponse(BaseHTTPResponse):
+                 self.length_remaining -= len(data)
+         return data
+ 
++    def _raw_readinto(self, b: bytearray | memoryview[int]) -> int:
++        """
++        Fill ``b`` directly from the underlying socket/file object, without
++        an intermediate ``bytes`` allocation, when the stdlib response object
++        supports it. Mirrors the bookkeeping ``_raw_read`` performs.
++        """
++        if self._fp is None:
++            return 0
++
++        # Match the pyOpenSSL 32-bit-int overflow guard in ``_fp_read``.
++        c_int_max = 2**31 - 1
++        if len(b) > c_int_max and util.IS_PYOPENSSL:
++            return -1
++
++        fp_closed = getattr(self._fp, "closed", False)
++
++        with self._error_catcher():
++            n = self._fp.readinto(b) if not fp_closed else 0
++            if n == 0 and len(b) != 0:
++                self._fp.close()
++                if (
++                    self.enforce_content_length
++                    and self.length_remaining is not None
++                    and self.length_remaining != 0
++                ):
++                    raise IncompleteRead(self._fp_bytes_read, self.length_remaining)
++
++        if n:
++            self._fp_bytes_read += n
++            if self.length_remaining is not None:
++                self.length_remaining -= n
++        return n
++
+     def read(
+         self,
+         amt: int | None = None,

@@ -1,0 +1,68 @@
+name: urllib3 P3 readinto evidence
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - research/p3-readinto-zero-copy
+  workflow_dispatch:
+
+env:
+  UPSTREAM_REF: 2cb4be9effbdb919d95b20b7142d71826f5d103b
+
+jobs:
+  differential:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14, windows-latest]
+        python: ["3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Prepare pinned upstream source
+        shell: bash
+        run: |
+          git clone --no-checkout https://github.com/urllib3/urllib3.git upstream
+          git -C upstream fetch --depth=1 origin "$UPSTREAM_REF"
+          git -C upstream checkout --detach "$UPSTREAM_REF"
+          git -C upstream apply patches/p3-readinto-zero-copy.patch
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_REF"
+      - name: Install source and pytest
+        shell: bash
+        working-directory: upstream
+        run: python -m pip install -e . pytest
+      - name: Run differential and benchmark evidence
+        shell: bash
+        working-directory: upstream
+        run: python ../benchmarks/p3_readinto_evidence.py
+
+  upstream-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.14"
+      - name: Prepare pinned upstream source
+        shell: bash
+        run: |
+          git clone --no-checkout https://github.com/urllib3/urllib3.git upstream
+          git -C upstream fetch --depth=1 origin "$UPSTREAM_REF"
+          git -C upstream checkout --detach "$UPSTREAM_REF"
+          git -C upstream apply patches/p3-readinto-zero-copy.patch
+      - name: Install source and pytest
+        working-directory: upstream
+        run: python -m pip install -e . pytest
+      - name: Run urllib3 response regression tests
+        working-directory: upstream
+        run: python -m pytest test/test_response.py -q
