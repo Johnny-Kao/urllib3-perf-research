@@ -1,5 +1,9 @@
 name: urllib3 P3 readinto evidence
 
+concurrency:
+  group: urllib3-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -38,7 +42,7 @@ jobs:
       - name: Install source and pytest
         shell: bash
         working-directory: upstream
-        run: python -m pip install -e . pytest trustme pytest-socket pytest-timeout
+        run: python -m pip install -e . "anyio[trio]" h2 httpx hypercorn pysocks pytest pytest-socket pytest-timeout quart quart-trio trio trustme
       - name: Run differential and benchmark evidence
         shell: bash
         working-directory: upstream
@@ -62,7 +66,7 @@ jobs:
           git -C upstream apply ../patches/p3-readinto-zero-copy.patch
       - name: Install source and pytest
         working-directory: upstream
-        run: python -m pip install -e . pytest trustme pytest-socket pytest-timeout
+        run: python -m pip install -e . "anyio[trio]" h2 httpx hypercorn pysocks pytest pytest-socket pytest-timeout quart quart-trio trio trustme
       - name: Run urllib3 response regression tests
         working-directory: upstream
         run: python -m pytest test/test_response.py -q
