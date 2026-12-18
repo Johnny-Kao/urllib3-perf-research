@@ -27,7 +27,11 @@ jobs:
         shell: bash
         run: |
           python - <<'PY'
-          import http.client, io, statistics, time, tracemalloc
+          import http.client, io, statistics, time
+          try:
+              import tracemalloc
+          except ImportError:
+              tracemalloc = None
           from urllib3.response import HTTPResponse
           BODY = b"a" * (8 * 1024 * 1024)
           WIRE = b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(BODY)).encode() + b"\r\n\r\n" + BODY
@@ -45,7 +49,7 @@ jobs:
                   return 0
               buf[:len(data)] = data
               return len(data)
-          def measure(size, use_view, candidate):
+          def measure_once(size, use_view, candidate):
               resp = response()
               dest = bytearray(size)
               buf = memoryview(dest) if use_view else dest
@@ -60,6 +64,8 @@ jobs:
               elapsed = time.perf_counter_ns() - start
               assert count == len(BODY) and dest[-1] == 97
               return elapsed
+          def measure(size, use_view, candidate):
+              return sum(measure_once(size, use_view, candidate) for _ in range(12))
           for use_view in (False, True):
               for size in (1024, 16384, 65536, 1048576):
                   measure(size, use_view, False)
@@ -74,7 +80,7 @@ jobs:
                           b = measure(size, use_view, True)
                       samples.append(a / b)
                   print(f"PROFILE buffer={size} view={use_view} median={statistics.median(samples):.3f}x range={min(samples):.3f}-{max(samples):.3f}x", flush=True)
-          for size in (65536, 1048576):
+          for size in ((65536, 1048576) if tracemalloc else ()):
               peaks = []
               for candidate in (False, True):
                   resp = response()
