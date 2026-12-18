@@ -38,7 +38,7 @@ jobs:
       - name: Install source and pytest
         shell: bash
         working-directory: upstream
-        run: python -m pip install -e . pytest
+        run: python -m pip install -e . pytest trustme pytest-socket pytest-timeout
       - name: Run differential evidence and regression tests
         shell: bash
         working-directory: upstream
