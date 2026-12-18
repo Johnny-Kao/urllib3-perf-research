@@ -1,5 +1,9 @@
 name: urllib3 C1 same-host evidence
 
+concurrency:
+  group: urllib3-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 
@@ -38,7 +42,7 @@ jobs:
       - name: Install source and pytest
         shell: bash
         working-directory: upstream
-        run: python -m pip install -e . pytest trustme pytest-socket pytest-timeout
+        run: python -m pip install -e . "anyio[trio]" h2 httpx hypercorn pysocks pytest pytest-socket pytest-timeout quart quart-trio trio trustme
       - name: Run differential evidence and regression tests
         shell: bash
         working-directory: upstream
