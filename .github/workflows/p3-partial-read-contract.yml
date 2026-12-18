@@ -1,0 +1,63 @@
+name: P3 partial-read exception contract
+on:
+  push:
+    branches: [research/p3-readinto-zero-copy]
+    paths: [.github/workflows/p3-partial-read-contract.yml]
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Johnny-Kao/urllib3
+          ref: 1c5fce60f9c5275c8cc4813c19e6368ceee58f2e
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare partial-read timeout
+        env:
+          PYTHONPATH: src
+        run: |
+          python - <<'PY'
+          import io
+          import http.client
+          from unittest.mock import Mock
+          from urllib3.response import HTTPResponse, BaseHTTPResponse
+
+          class PartialTimeout(io.RawIOBase):
+              def __init__(self):
+                  self.parts = iter([b"HTTP/1.1 200 OK\r\nContent-Length: 16\r\n\r\n", b"abcd"])
+              def readable(self):
+                  return True
+              def readinto(self, dest):
+                  try:
+                      data = next(self.parts)
+                  except StopIteration:
+                      raise TimeoutError("simulated socket timeout after partial read")
+                  assert len(dest) >= len(data)
+                  dest[:len(data)] = data
+                  return len(data)
+
+          def observe(direct):
+              sock = Mock()
+              sock.makefile.return_value = io.BufferedReader(PartialTimeout(), buffer_size=64)
+              raw = http.client.HTTPResponse(sock)
+              raw.begin()
+              resp = HTTPResponse(raw, headers=dict(raw.getheaders()), original_response=raw,
+                                  preload_content=False, decode_content=False)
+              dest = bytearray(b"x" * 16)
+              try:
+                  if direct:
+                      resp.readinto(dest)
+                  else:
+                      BaseHTTPResponse.readinto(resp, dest)
+              except Exception as exc:
+                  return (type(exc).__name__, bytes(dest), resp.tell(), resp.length_remaining, resp.isclosed())
+              raise AssertionError("Expected timeout")
+
+          baseline = observe(False)
+          candidate = observe(True)
+          print("Baseline:", baseline)
+          print("Candidate:", candidate)
+          assert baseline == candidate, "Observable exception-state difference"
+          PY
