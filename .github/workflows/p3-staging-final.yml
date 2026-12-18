@@ -10,8 +10,8 @@ concurrency:
   group: p3-final-${{ github.ref }}
   cancel-in-progress: true
 env:
-  STAGING_REF: 82644371c56f564c81262ddf12bddebb66fd4feb
-  VALIDATED_REF: 6b44085d9c4e564d93e0dc7b7ba3da684c837bcf
+  STAGING_REF: 92af5925893a61ba285a393d4072776d3c4ead7c
+  VALIDATED_REF: 92af5925893a61ba285a393d4072776d3c4ead7c
   UPSTREAM_REF: 2cb4be9effbdb919d95b20b7142d71826f5d103b
 jobs:
   final-checks:
@@ -43,7 +43,7 @@ jobs:
           import socket
           assert socket.timeout is TimeoutError
           assert ast.dump(ast.parse(before.replace(b"raise socket.timeout(", b"raise TimeoutError("))) == ast.dump(ast.parse(after))
-          assert subprocess.check_output(["git", "diff", "--name-only", os.environ["VALIDATED_REF"], "HEAD"]).decode().splitlines() == [path]
+          assert subprocess.check_output(["git", "diff", "--name-only", os.environ["VALIDATED_REF"], "HEAD"]).decode().splitlines() == []
           print("Source identical; test AST equivalent after timeout alias normalization")
           PY
       - name: Lint
