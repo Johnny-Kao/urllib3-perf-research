@@ -17,7 +17,7 @@ defaults:
     shell: bash
 env:
   FORCE_COLOR: 1
-  STAGING_REF: ea085db97080fa565ede81065b7ba5d6c76224ac
+  STAGING_REF: 6b44085d9c4e564d93e0dc7b7ba3da684c837bcf
   UPSTREAM_REF: 2cb4be9effbdb919d95b20b7142d71826f5d103b
 
 jobs:
