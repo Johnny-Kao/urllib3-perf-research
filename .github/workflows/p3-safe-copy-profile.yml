@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Johnny-Kao/urllib3
-          ref: 6b44085d9c4e564d93e0dc7b7ba3da684c837bcf
+          ref: 92af5925893a61ba285a393d4072776d3c4ead7c
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
