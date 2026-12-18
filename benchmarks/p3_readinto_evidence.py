@@ -87,7 +87,7 @@ def benchmark():
     before, after = measure(True), measure(False)
     print(f"BENCHMARK body=2MiB buffer=64KiB runs={runs}")
     print(f"allocate_copy_seconds={before:.6f}")
-    print(f"direct_readinto_seconds={after:.6f}")
+    print(f"candidate_readinto_seconds={after:.6f}")
     print(f"speedup={before / after:.2f}x")
 
 
