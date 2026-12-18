@@ -14,9 +14,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - run: python -m pip install .
       - name: Compare partial-read timeout
-        env:
-          PYTHONPATH: src
         run: |
           python - <<'PY'
           import io
