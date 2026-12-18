@@ -10,7 +10,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: Johnny-Kao/urllib3
-          ref: 6b44085d9c4e564d93e0dc7b7ba3da684c837bcf
+          ref: 92af5925893a61ba285a393d4072776d3c4ead7c
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -25,7 +25,7 @@ jobs:
 
           class PartialTimeout(io.RawIOBase):
               def __init__(self):
-                  self.parts = iter([b"HTTP/1.1 200 OK\r\nContent-Length: 65536\r\n\r\n", b"abcd"])
+                  self.parts = iter([b"HTTP/1.1 200 OK\r\nContent-Length: 1048576\r\n\r\n", b"abcd"])
               def readable(self):
                   return True
               def readinto(self, dest):
@@ -44,7 +44,7 @@ jobs:
               raw.begin()
               resp = HTTPResponse(raw, headers=dict(raw.getheaders()), original_response=raw,
                                   preload_content=False, decode_content=False)
-              dest = bytearray(b"x" * 65536)
+              dest = bytearray(b"x" * 1048576)
               try:
                   if direct:
                       resp.readinto(dest)
@@ -56,8 +56,8 @@ jobs:
 
           baseline = observe(False)
           candidate = observe(True)
-          print("Baseline:", baseline)
-          print("Candidate:", candidate)
-          assert baseline[0] == 'ReadTimeoutError' and baseline[1] == b'x' * 65536
+          print("Baseline:", baseline[0], baseline[1][:16], len(baseline[1]), baseline[2:])
+          print("Candidate:", candidate[0], candidate[1][:16], len(candidate[1]), candidate[2:])
+          assert baseline[0] == 'ReadTimeoutError' and baseline[1] == b'x' * 1048576
           assert baseline == candidate, "Observable exception-state difference"
           PY
