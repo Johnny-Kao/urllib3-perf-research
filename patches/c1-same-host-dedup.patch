@@ -1,0 +1,56 @@
+diff --git a/src/urllib3/connectionpool.py b/src/urllib3/connectionpool.py
+index 6fa6ea2..b16af31 100644
+--- a/src/urllib3/connectionpool.py
++++ b/src/urllib3/connectionpool.py
+@@ -702,6 +702,7 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
+             # URLs starting with / are inherently schemeless.
+             url = to_str(_encode_target(url))
+             destination_scheme = None
++            parsed_url = None
+         else:
+             parsed_url = parse_url(url)
+             destination_scheme = parsed_url.scheme
+@@ -716,9 +717,21 @@ class HTTPConnectionPool(ConnectionPool, RequestMethods):
+         if release_conn is None:
+             release_conn = preload_content
+ 
+-        # Check host
+-        if assert_same_host and not self.is_same_host(url):
+-            raise HostChangedError(self, url, retries)
++        # Check host. Reuse the parsed URL from the normalization step.
++        if assert_same_host:
++            same_host = (
++                parsed_url is None
++                or _same_host_parts(
++                    parsed_url.scheme,
++                    parsed_url.host,
++                    parsed_url.port,
++                    self.scheme,
++                    self.host,
++                    self.port,
++                )
++            )
++            if not same_host:
++                raise HostChangedError(self, url, retries)
+ 
+         conn = None
+ 
+@@ -1196,6 +1209,18 @@ def _is_same_host(
+ 
+     # TODO: Add optional support for socket.gethostbyname checking.
+     url_scheme, _, url_host, url_port, *_ = parse_url(url)
++    return _same_host_parts(url_scheme, url_host, url_port, scheme, host, port)
++
++
++def _same_host_parts(
++    url_scheme: str | None,
++    url_host: str | None,
++    url_port: int | None,
++    scheme: str | None,
++    host: str | None,
++    port: int | None,
++) -> bool:
++    """Compare already-parsed URL parts with a pool origin."""
+     url_scheme = url_scheme or "http"
+     if url_host is not None:
+         url_host = _normalize_host(url_host, scheme=url_scheme)

@@ -1,0 +1,47 @@
+name: urllib3 C1 same-host evidence
+
+permissions:
+  contents: read
+
+on:
+  push:
+    branches:
+      - research/c1-same-host-dedup
+  workflow_dispatch:
+
+env:
+  UPSTREAM_REF: 2cb4be9effbdb919d95b20b7142d71826f5d103b
+
+jobs:
+  evidence:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-14, windows-latest]
+        python: ["3.12", "3.14"]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Prepare pinned upstream source
+        shell: bash
+        run: |
+          git clone --no-checkout https://github.com/urllib3/urllib3.git upstream
+          git -C upstream fetch --depth=1 origin "$UPSTREAM_REF"
+          git -C upstream checkout --detach "$UPSTREAM_REF"
+          git -C upstream apply patches/c1-same-host-dedup.patch
+          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_REF"
+      - name: Install source and pytest
+        shell: bash
+        working-directory: upstream
+        run: python -m pip install -e . pytest
+      - name: Run differential evidence and regression tests
+        shell: bash
+        working-directory: upstream
+        run: |
+          python ../benchmarks/c1_same_host_evidence.py
+          python -m pytest test/test_connectionpool.py -q
