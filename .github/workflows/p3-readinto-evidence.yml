@@ -33,7 +33,7 @@ jobs:
           git clone --no-checkout https://github.com/urllib3/urllib3.git upstream
           git -C upstream fetch --depth=1 origin "$UPSTREAM_REF"
           git -C upstream checkout --detach "$UPSTREAM_REF"
-          git -C upstream apply patches/p3-readinto-zero-copy.patch
+          git -C upstream apply ../patches/p3-readinto-zero-copy.patch
           test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_REF"
       - name: Install source and pytest
         shell: bash
