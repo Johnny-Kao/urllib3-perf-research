@@ -1,0 +1,103 @@
+name: P3 final formatting and baseline checks
+on:
+  push:
+    branches: [research/p3-readinto-zero-copy]
+    paths: [.github/workflows/p3-staging-final.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: p3-final-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  STAGING_REF: 1c5fce60f9c5275c8cc4813c19e6368ceee58f2e
+  VALIDATED_REF: ea085db97080fa565ede81065b7ba5d6c76224ac
+  UPSTREAM_REF: 2cb4be9effbdb919d95b20b7142d71826f5d103b
+jobs:
+  final-checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Johnny-Kao/urllib3
+          ref: ${{ env.STAGING_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.22"
+      - name: Verify production and test AST equivalence to full matrix
+        run: |
+          test "$(git rev-parse HEAD)" = "$STAGING_REF"
+          git diff --exit-code "$VALIDATED_REF" HEAD -- src/
+          python - <<'PY'
+          import ast, os, subprocess
+          from pathlib import Path
+          path = "test/test_response.py"
+          before = subprocess.check_output(["git", "show", f"{os.environ['VALIDATED_REF']}:{path}"])
+          after = Path(path).read_bytes()
+          assert ast.dump(ast.parse(before)) == ast.dump(ast.parse(after))
+          assert subprocess.check_output(["git", "diff", "--name-only", os.environ["VALIDATED_REF"], "HEAD"]).decode().splitlines() == [path]
+          print("Source identical; test AST identical; only formatting differs")
+          PY
+      - name: Lint
+        run: uvx nox -s lint
+      - name: Focused response tests
+        if: always()
+        run: uvx nox -s test-3.12 -- test/test_response.py
+      - name: Package
+        if: always()
+        run: |
+          python -m pip install build twine rstcheck
+          python -m build
+          rstcheck --ignore-messages "(Duplicate implicit target name:.*)" CHANGES.rst
+          python -m twine check dist/*
+  mypy-comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Johnny-Kao/urllib3
+          ref: ${{ env.STAGING_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: candidate
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: urllib3/urllib3
+          ref: ${{ env.UPSTREAM_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: baseline
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.12"
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.22"
+      - name: Compare identical mypy sessions
+        shell: bash
+        run: |
+          set +e
+          (cd baseline && uvx nox -s mypy) > baseline.log 2>&1
+          baseline_status=$?
+          (cd candidate && uvx nox -s mypy) > candidate.log 2>&1
+          candidate_status=$?
+          set -e
+          echo "Baseline status: $baseline_status"
+          echo "Candidate status: $candidate_status"
+          grep -E 'error:|Success:|Found .* error' baseline.log || true
+          grep -E 'error:|Success:|Found .* error' candidate.log || true
+          if [ "$baseline_status" = 0 ] && [ "$candidate_status" = 0 ]; then
+            exit 0
+          fi
+          grep 'error:' baseline.log > baseline-errors.txt
+          grep 'error:' candidate.log > candidate-errors.txt
+          test "$baseline_status" = "$candidate_status"
+          diff -u baseline-errors.txt candidate-errors.txt
+          echo "Same diagnostics on unmodified upstream and Staging; no new mypy errors."
