@@ -1,72 +1,146 @@
-name: urllib3 P3 readinto evidence
+name: urllib3 P3 Staging T3
 
 concurrency:
-  group: urllib3-${{ github.workflow }}-${{ github.ref }}
+  group: p3-staging-${{ github.ref }}
   cancel-in-progress: true
-
 permissions:
   contents: read
-
 on:
   push:
-    branches:
-      - research/p3-readinto-zero-copy
+    branches: [research/p3-readinto-zero-copy]
+    paths: [.github/workflows/p3-readinto-evidence.yml]
   workflow_dispatch:
-
 env:
+  STAGING_REF: 5e1d14c0b2650579d60995a368ad4bd4a6aa1a5a
   UPSTREAM_REF: 2cb4be9effbdb919d95b20b7142d71826f5d103b
-
 jobs:
-  differential:
+  tests:
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest]
-        python: ["3.14"]
+        include:
+          - {os: ubuntu-24.04, python: "3.10", session: "3.10"}
+          - {os: ubuntu-24.04, python: "3.14", session: "3.14"}
+          - {os: windows-latest, python: "3.14", session: "3.14"}
+          - {os: macos-15, python: "3.14", session: "3.14"}
+          - {os: ubuntu-24.04, python: "3.14t", session: "3.14t"}
+          - {os: ubuntu-24.04, python: "pypy3.11", session: "pypy3.11"}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Johnny-Kao/urllib3
+          ref: ${{ env.STAGING_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify Staging source
+        shell: bash
+        run: |
+          test "$(git rev-parse HEAD)" = "$STAGING_REF"
+          git diff --stat "$UPSTREAM_REF" HEAD
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.22"
+      - name: Full upstream test suite
+        run: uvx nox -s test-${{ matrix.session }}
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
+        if: always()
+        with:
+          name: coverage-${{ matrix.os }}-${{ matrix.session }}
+          path: ".coverage.*"
+          include-hidden-files: true
+          if-no-files-found: warn
+          retention-days: 3
+  checks:
+    timeout-minutes: 15
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Johnny-Kao/urllib3
+          ref: ${{ env.STAGING_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: "3.14"
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.22"
+      - name: Lint and static checks
+        run: uvx nox -s lint
+      - name: Package verification
+        if: always()
+        run: |
+          python -m pip install build twine rstcheck
+          python -m build
+          rstcheck --ignore-messages "(Duplicate implicit target name:.*)" CHANGES.rst
+          python -m twine check dist/*
+  evidence:
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          path: evidence
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: Johnny-Kao/urllib3
+          ref: ${{ env.STAGING_REF }}
+          fetch-depth: 0
+          persist-credentials: false
+          path: candidate
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
-          python-version: ${{ matrix.python }}
-      - name: Prepare pinned upstream source
+          python-version: "3.14"
+      - name: Verify candidate and install
+        working-directory: candidate
         shell: bash
         run: |
-          git clone --no-checkout https://github.com/urllib3/urllib3.git upstream
-          git -C upstream fetch --depth=1 origin "$UPSTREAM_REF"
-          git -C upstream checkout --detach "$UPSTREAM_REF"
-          git -C upstream apply ../patches/p3-readinto-zero-copy.patch
-          test "$(git -C upstream rev-parse HEAD)" = "$UPSTREAM_REF"
-      - name: Install source and pytest
+          test "$(git rev-parse HEAD)" = "$STAGING_REF"
+          python -m pip install -e .
+          python -c "import urllib3; print(urllib3.__file__)"
+      - name: Differential and repeated benchmark
+        working-directory: candidate
         shell: bash
-        working-directory: upstream
-        run: python -m pip install -e . "anyio[trio]" h2 httpx hypercorn pysocks pytest pytest-socket pytest-timeout quart quart-trio trio trustme
-      - name: Run differential and benchmark evidence
-        shell: bash
-        working-directory: upstream
-        run: python ../benchmarks/p3_readinto_evidence.py
-
-  upstream-regression:
-    runs-on: ubuntu-latest
+        run: |
+          for round in 1 2 3 4; do
+            echo "Round $round"
+            python ../evidence/benchmarks/p3_readinto_evidence.py
+          done
+  coverage:
+    if: always()
+    needs: tests
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          repository: Johnny-Kao/urllib3
+          ref: ${{ env.STAGING_REF }}
+          fetch-depth: 0
           persist-credentials: false
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
         with:
           python-version: "3.14"
-      - name: Prepare pinned upstream source
-        shell: bash
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7
+        with:
+          version: "0.12.22"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          pattern: coverage-*
+          merge-multiple: true
+      - name: Aggregate coverage
         run: |
-          git clone --no-checkout https://github.com/urllib3/urllib3.git upstream
-          git -C upstream fetch --depth=1 origin "$UPSTREAM_REF"
-          git -C upstream checkout --detach "$UPSTREAM_REF"
-          git -C upstream apply ../patches/p3-readinto-zero-copy.patch
-      - name: Install source and pytest
-        working-directory: upstream
-        run: python -m pip install -e . "anyio[trio]" h2 httpx hypercorn pysocks pytest pytest-socket pytest-timeout quart quart-trio trio trustme
-      - name: Run urllib3 response regression tests
-        working-directory: upstream
-        run: python -m pytest test/test_response.py -q
+          uv sync --dev --frozen
+          uv run -m build
+          uv run -m coverage combine
+          uv run -m coverage report --ignore-errors --show-missing --fail-under=100
