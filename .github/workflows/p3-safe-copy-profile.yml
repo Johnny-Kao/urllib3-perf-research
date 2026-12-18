@@ -1,0 +1,89 @@
+name: P3 safe copy performance profile
+on:
+  push:
+    branches: [research/p3-readinto-zero-copy]
+    paths: [.github/workflows/p3-safe-copy-profile.yml]
+jobs:
+  benchmark:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-24.04, python: '3.14'}
+          - {os: macos-15, python: '3.14'}
+          - {os: windows-latest, python: '3.14'}
+          - {os: ubuntu-24.04, python: 'pypy3.11'}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Johnny-Kao/urllib3
+          ref: 6b44085d9c4e564d93e0dc7b7ba3da684c837bcf
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install .
+      - name: Alternate baseline and candidate
+        shell: bash
+        run: |
+          python - <<'PY'
+          import http.client, io, statistics, time, tracemalloc
+          from urllib3.response import HTTPResponse
+          BODY = b"a" * (8 * 1024 * 1024)
+          WIRE = b"HTTP/1.1 200 OK\r\nContent-Length: " + str(len(BODY)).encode() + b"\r\n\r\n" + BODY
+          class Sock:
+              def makefile(self, *args, **kwargs):
+                  return io.BytesIO(WIRE)
+          def response():
+              raw = http.client.HTTPResponse(Sock())
+              raw.begin()
+              return HTTPResponse(raw, headers=dict(raw.getheaders()), original_response=raw,
+                                  preload_content=False, decode_content=False)
+          def old(resp, buf):
+              data = resp.read(len(buf))
+              if len(data) == 0:
+                  return 0
+              buf[:len(data)] = data
+              return len(data)
+          def measure(size, use_view, candidate):
+              resp = response()
+              dest = bytearray(size)
+              buf = memoryview(dest) if use_view else dest
+              count = 0
+              start = time.perf_counter_ns()
+              if candidate:
+                  while n := resp.readinto(buf):
+                      count += n
+              else:
+                  while n := old(resp, buf):
+                      count += n
+              elapsed = time.perf_counter_ns() - start
+              assert count == len(BODY) and dest[-1] == 97
+              return elapsed
+          for use_view in (False, True):
+              for size in (1024, 16384, 65536, 1048576):
+                  measure(size, use_view, False)
+                  measure(size, use_view, True)
+                  samples = []
+                  for i in range(9):
+                      if i % 2:
+                          b = measure(size, use_view, True)
+                          a = measure(size, use_view, False)
+                      else:
+                          a = measure(size, use_view, False)
+                          b = measure(size, use_view, True)
+                      samples.append(a / b)
+                  print(f"PROFILE buffer={size} view={use_view} median={statistics.median(samples):.3f}x range={min(samples):.3f}-{max(samples):.3f}x", flush=True)
+          for size in (65536, 1048576):
+              peaks = []
+              for candidate in (False, True):
+                  resp = response()
+                  buf = bytearray(size)
+                  tracemalloc.start()
+                  n = resp.readinto(buf) if candidate else old(resp, buf)
+                  peak = tracemalloc.get_traced_memory()[1]
+                  tracemalloc.stop()
+                  assert n == size and buf[-1] == 97
+                  peaks.append(peak)
+              print(f"MEMORY buffer={size} baseline_peak={peaks[0]} candidate_peak={peaks[1]}", flush=True)
+          PY
